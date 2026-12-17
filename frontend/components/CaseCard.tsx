@@ -1,0 +1,94 @@
+"use client";
+import { Case } from "@/lib/api";
+
+const STATUS_LABEL: Record<string, string> = {
+  NEW: "New",
+  HELD: "Bed held",
+  CONFIRMED: "On the way",
+  RESOLVED: "Safe inside",
+  WAITLIST: "Waitlist",
+  REROUTING: "Re-routing",
+};
+
+export function StatusChip({ status }: { status: string }) {
+  return <span className={`chip chip-${status.toLowerCase()}`}>{STATUS_LABEL[status] || status}</span>;
+}
+
+export function UrgencyChip({ urgency }: { urgency: string }) {
+  return <span className={`chip urg-${urgency}`}>{urgency}</span>;
+}
+
+export function Countdown({ until, now }: { until?: number; now: number }) {
+  if (!until) return null;
+  const left = Math.max(0, Math.round(until - now));
+  const m = Math.floor(left / 60);
+  const s = String(left % 60).padStart(2, "0");
+  return <span className={`countdown ${left < 120 ? "urgent" : ""}`}>⏳ {m}:{s}</span>;
+}
+
+export function SourceBadge({ source }: { source: string }) {
+  const bedrock = source?.startsWith("bedrock");
+  return (
+    <span className={`source ${bedrock ? "bedrock" : "rules"}`}>
+      {bedrock ? `Triaged by Strands agent · Bedrock (${source.split(":")[1] || "model"})` : "Triaged by rules fallback"}
+    </span>
+  );
+}
+
+export function Timeline({ events, limit }: { events: Case["timeline"]; limit?: number }) {
+  const list = limit ? events.slice(-limit) : events;
+  return (
+    <ol className="timeline">
+      {list.map((e, i) => (
+        <li key={i} className={`tl-${e.kind}`}>
+          <time>{new Date(e.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+          <span>{e.msg}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function CaseCard({
+  c,
+  now,
+  compact,
+  actions,
+}: {
+  c: Case;
+  now: number;
+  compact?: boolean;
+  actions?: React.ReactNode;
+}) {
+  const t = c.triage;
+  return (
+    <article className={`card case urg-border-${t?.urgency || "normal"}`}>
+      <div className="row between">
+        <div className="row gap">
+          <StatusChip status={c.status} />
+          {t && <UrgencyChip urgency={t.urgency} />}
+          {c.status === "HELD" && <Countdown until={c.holdExpiresAt} now={now} />}
+        </div>
+        <span className="muted small">#{c.id}</span>
+      </div>
+      <p className="case-summary">{t?.summary_en || c.text}</p>
+      {!compact && <p className="quote">“{c.text}”</p>}
+      <div className="facts">
+        {t && (
+          <span>
+            👥 {t.people} {t.vulnerable.length ? `· ${t.vulnerable.join(", ")}` : ""}
+          </span>
+        )}
+        {c.shelterName && (
+          <span>
+            🛏️ {c.bedsHeld && c.bedsHeld > 1 ? `${c.bedsHeld} beds · ` : ""}{c.shelterName} · {c.shelterDistanceKm} km
+          </span>
+        )}
+        {c.volunteerName && <span>🧣 {c.volunteerName}</span>}
+      </div>
+      {!compact && <SourceBadge source={c.triageSource} />}
+      <Timeline events={c.timeline} limit={compact ? 3 : undefined} />
+      {actions && <div className="row gap actions">{actions}</div>}
+    </article>
+  );
+}

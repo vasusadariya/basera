@@ -1,0 +1,3 @@
+moto[dynamodb,scheduler]>=5
+pytest>=8
+boto3>=1.35

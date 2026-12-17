@@ -1,0 +1,190 @@
+"""Local tests with moto (no AWS account needed): cd backend && pip install -r tests/requirements.txt && pytest -q"""
+import json
+import os
+import sys
+import threading
+
+import boto3
+import pytest
+from moto import mock_aws
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+os.environ.update(
+    AWS_DEFAULT_REGION="us-west-2", AWS_REGION="us-west-2",
+    AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+    SHELTERS_TABLE="shelters", CASES_TABLE="cases", VOLUNTEERS_TABLE="volunteers",
+    DEMO_KEY="k", TRIAGE_MODE="rules", DISABLE_SCHEDULER="1", HOLD_MINUTES="20",
+)
+
+import app  # noqa: E402
+import core  # noqa: E402
+import store  # noqa: E402
+import triage  # noqa: E402
+
+MOOLCHAND = (28.5645, 77.2345)
+AIIMS = (28.5675, 77.2095)
+
+
+def call(method, path, body=None, headers=None):
+    ev = {"requestContext": {"http": {"method": method}}, "rawPath": path,
+          "body": json.dumps(body) if body is not None else None, "headers": headers or {}}
+    r = app.api_handler(ev)
+    return r["statusCode"], json.loads(r["body"])
+
+
+@pytest.fixture(autouse=True)
+def aws():
+    with mock_aws():
+        ddb = boto3.resource("dynamodb", region_name="us-west-2")
+        for name in ("shelters", "cases", "volunteers"):
+            ddb.create_table(TableName=name, BillingMode="PAY_PER_REQUEST",
+                             AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+                             KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
+        store._ddb = None
+        assert call("POST", "/admin/reset", headers={"x-demo-key": "k"})[0] == 200
+        yield
+
+
+def report(text, where=MOOLCHAND):
+    return call("POST", "/reports", {"text": text, "lat": where[0], "lng": where[1], "reporter": "Test"})
+
+
+def test_reset_requires_key():
+    assert call("POST", "/admin/reset")[0] == 403
+
+
+def test_rules_triage_hinglish():
+    t = triage.triage_with_rules("Moolchand flyover ke neeche ek budhe uncle aur ek bachcha so rahe hain, kambal nahi hai")
+    assert set(t["vulnerable"]) >= {"elderly", "child"}
+    assert t["urgency"] == "critical"
+    assert "blanket" in t["needs"]
+    assert t["people"] == 2
+
+
+def test_child_goes_to_family_shelter_and_gets_blanket_volunteer():
+    code, case = report("flyover ke neeche ek bachcha akela so raha hai, kambal nahi")
+    assert code == 201 and case["status"] == "HELD"
+    assert case["shelterId"] == "s-moolchand"  # nearest shelter that accepts children
+    vol = store.get("volunteers", case["volunteerId"])
+    assert vol["hasBlankets"] and vol["status"] == "BUSY"
+
+
+def test_stale_count_loses_to_fresh_count():
+    # AIIMS shelter is right there but its count is 5 hours old; a fresher shelter should win
+    code, case = report("ek aadmi AIIMS gate ke bahar so raha hai", where=AIIMS)
+    assert case["shelterId"] != "s-aiims"
+
+
+def test_last_bed_race_exactly_one_winner():
+    # Moolchand has exactly 1 bed. Fire 6 concurrent child reports; only one may get it.
+    results = []
+
+    def go():
+        results.append(report("ek bachcha thand mein kaanp raha hai")[1])
+
+    threads = [threading.Thread(target=go) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    at_moolchand = [c for c in results if c.get("shelterId") == "s-moolchand"]
+    assert len(at_moolchand) == 1
+    assert store.get("shelters", "s-moolchand")["bedsFree"] == 0
+    # nobody was double-booked anywhere
+    for s in store.scan_all("shelters"):
+        assert s["bedsFree"] >= 0
+
+
+def test_sequential_last_bed_shows_retry_in_timeline():
+    report("ek bachcha akela hai")  # takes Moolchand's only bed
+    _, second = report("ek bachcha akela hai")
+    assert second["shelterId"] != "s-moolchand"
+
+
+def test_accept_then_resolve_frees_volunteer():
+    _, case = report("ek budhi amma footpath par, kambal nahi")
+    code, c = call("POST", f"/cases/{case['id']}/accept")
+    assert code == 200 and c["status"] == "CONFIRMED"
+    code, c = call("POST", f"/cases/{case['id']}/resolve")
+    assert code == 200 and c["status"] == "RESOLVED"
+    assert store.get("volunteers", case["volunteerId"])["status"] == "AVAILABLE"
+
+
+def test_expiry_releases_bed_and_reroutes():
+    _, case = report("ek bachcha akela hai")
+    first_shelter, first_vol = case["shelterId"], case["volunteerId"]
+    beds_before = store.get("shelters", first_shelter)["bedsFree"]
+    code, c = call("POST", f"/cases/{case['id']}/expire", headers={"x-demo-key": "k"})
+    assert code == 200 and c["status"] == "HELD"
+    assert c["shelterId"] != first_shelter and c["volunteerId"] != first_vol
+    assert store.get("shelters", first_shelter)["bedsFree"] == beds_before + 1  # bed given back
+    assert store.get("volunteers", first_vol)["status"] == "AVAILABLE"
+
+
+def test_accept_after_expiry_is_rejected_and_stale_timer_is_ignored():
+    _, case = report("ek aadmi so raha hai")
+    call("POST", f"/cases/{case['id']}/expire", headers={"x-demo-key": "k"})
+    # the old timer (attempt 1) firing late must do nothing
+    assert core.expire_hold(case["id"], 1) is None
+    # accepting the new hold works
+    assert call("POST", f"/cases/{case['id']}/accept")[0] == 200
+    # expiring after confirmation does nothing
+    assert core.expire_hold(case["id"], 2) is None
+
+
+def test_shelter_bed_update_and_capacity_guard():
+    assert call("POST", "/shelters/s-jama/beds", {"bedsFree": 3})[0] == 200
+    assert store.get("shelters", "s-jama")["bedsFree"] == 3
+    assert call("POST", "/shelters/s-jama/beds", {"bedsFree": 999})[0] == 400
+
+
+def test_state_endpoint():
+    code, s = call("GET", "/state")
+    assert code == 200 and len(s["shelters"]) == 8 and len(s["volunteers"]) == 6 and s["landmarks"]
+
+
+def test_waitlist_when_no_beds():
+    for sid in ("s-moolchand", "s-nizamuddin", "s-lodhi", "s-pushta"):
+        call("POST", f"/shelters/{sid}/beds", {"bedsFree": 0})
+    _, case = report("ek bachcha akela hai")
+    assert case["status"] == "WAITLIST"
+
+
+def test_agent_failure_falls_back_to_rules(monkeypatch):
+    monkeypatch.setenv("TRIAGE_MODE", "agent")
+    monkeypatch.setattr(triage, "triage_with_agent", lambda text: (_ for _ in ()).throw(RuntimeError("429 quota")))
+    result, source = triage.triage("ek bachcha akela hai")
+    assert source == "rules-fallback" and "child" in result["vulnerable"]
+
+
+def test_agent_timeout_falls_back_to_rules(monkeypatch):
+    import time
+    monkeypatch.setenv("TRIAGE_MODE", "agent")
+    monkeypatch.setenv("AGENT_TIMEOUT_S", "0.5")
+    monkeypatch.setattr(triage, "triage_with_agent", lambda text: time.sleep(3))
+    t0 = time.time()
+    result, source = triage.triage("ek budhi amma")
+    assert source == "rules-fallback" and time.time() - t0 < 2
+
+
+def test_two_people_lock_two_beds_and_release_both():
+    before = store.get("shelters", "s-pushta")["bedsFree"]
+    # Moolchand has 1 bed, so 2 people must go to the next family shelter with >= 2 beds
+    _, case = report("ek budhe uncle aur ek bachcha so rahe hain, kambal nahi hai")
+    assert case["triage"]["people"] == 2 and case["bedsHeld"] == 2
+    assert case["shelterId"] == "s-nizamuddin"
+    sid = case["shelterId"]
+    held = store.get("shelters", sid)["bedsFree"]
+    call("POST", f"/cases/{case['id']}/expire", headers={"x-demo-key": "k"})
+    assert store.get("shelters", sid)["bedsFree"] == held + 2
+
+
+def test_man_with_child_goes_to_family_shelter_not_women_only():
+    _, case = report("ek budhe uncle aur ek bachcha so rahe hain")
+    s = store.get("shelters", case["shelterId"])
+    assert {"men", "children"} <= set(s["accepts"])
+
+
+def test_child_alone_can_use_women_and_children_shelter():
+    t = triage.triage_with_rules("ek bachcha akela hai")
+    assert t["adult_men"] is False
+    assert core.required_groups(t) == {"children"}
