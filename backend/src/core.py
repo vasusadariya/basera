@@ -90,8 +90,28 @@ def place_case(case: dict, schedule=True) -> dict:
     triage = case["triage"]
     beds = max(1, int(triage.get("people") or 1))
 
+    # explain the choice: nearer shelters that were skipped, and why
+    shelters_now = store.scan_all("shelters")
+    need = required_groups(triage)
+    by_distance = sorted(
+        (s for s in shelters_now if s["id"] not in exclude_s),
+        key=lambda s: haversine_km(case["lat"], case["lng"], s["lat"], s["lng"]),
+    )
+    skipped_notes = []
+    for s in by_distance[:3]:
+        d = round(haversine_km(case["lat"], case["lng"], s["lat"], s["lng"]), 2)
+        if s.get("bedsFree", 0) < beds:
+            skipped_notes.append(f"{s['name']} ({d} km): " + ("full" if s.get("bedsFree", 0) <= 0
+                                                              else f"only {s['bedsFree']} bed(s) for {beds} people"))
+        elif not need.issubset(set(s.get("accepts", []))):
+            skipped_notes.append(f"{s['name']} ({d} km): doesn't take {', '.join(sorted(need - set(s.get('accepts', []))))}")
+        else:
+            break  # the nearest usable shelter; nothing more to explain
+    for note in skipped_notes[:2]:
+        add_event(case, f"Skipped {note}", "warn")
+
     held = None
-    for cand in rank_shelters(store.scan_all("shelters"), case["lat"], case["lng"], triage, now, exclude_s)[:8]:
+    for cand in rank_shelters(shelters_now, case["lat"], case["lng"], triage, now, exclude_s)[:8]:
         s = cand["shelter"]
         if store.hold_bed(s["id"], beds):
             held = cand

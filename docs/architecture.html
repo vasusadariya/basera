@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Basera architecture</title>
+<style>
+  :root { --bg:#0b1020; --panel:#141a2e; --line:#2b355a; --text:#e8ecf7; --muted:#9aa6c8; --aws:#ff9900; --warm:#f5a524; --ok:#3ccf91; --blue:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .canvas { position:relative; width:1600px; height:730px; padding:28px 36px; }
+  h1 { margin:0; font-size:28px; } h1 span { color:var(--warm); }
+  .sub { color:var(--muted); margin-top:4px; font-size:15px; }
+  .box { position:absolute; background:var(--panel); border:1.5px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .box h3 { margin:0 0 4px; font-size:16px; }
+  .box p { margin:0; color:var(--muted); font-size:13px; }
+  .aws { border-color: var(--aws); }
+  .aws h3::before { content:"AWS  "; color:var(--aws); font-size:11px; font-weight:800; letter-spacing:.06em; vertical-align:2px; }
+  .oss h3::before { content:"AWS OPEN SOURCE  "; color:var(--aws); font-size:11px; font-weight:800; letter-spacing:.06em; vertical-align:2px; }
+  .user { border-color: var(--blue); }
+  .group { position:absolute; border:1.5px dashed #3a4673; border-radius:18px; }
+  .group > span { position:absolute; top:-11px; left:16px; background:var(--bg); padding:0 8px; color:var(--muted); font-size:12px; letter-spacing:.05em; text-transform:uppercase; }
+  .hard { border-color: var(--ok); }
+  .tag { display:inline-block; margin-top:6px; font-size:11.5px; padding:2px 7px; border-radius:6px; background:#17301f; color:#9fe6b9; border:1px solid #2d5a3a; }
+  .warnTag { background:#2b2417; color:#f3cf8a; border-color:#5a4a2d; }
+  svg { position:absolute; left:0; top:0; pointer-events:none; }
+  .legend { position:absolute; left:36px; bottom:22px; color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <h1>Basera <span>·</span> a bed for tonight</h1>
+  <div class="sub">Night-shelter dispatch for cold-wave nights — architecture (WeMakeDevs × AWS Winter Hacks)</div>
+
+  <!-- people -->
+  <div class="group" style="left:36px; top:120px; width:250px; height:560px;"><span>People</span></div>
+  <div class="box user" style="left:56px; top:150px; width:210px;"><h3>📱 Volunteer</h3><p>Reports a person in the cold in one Hinglish line + location</p></div>
+  <div class="box user" style="left:56px; top:270px; width:210px;"><h3>🧣 Volunteer on patrol</h3><p>Gets the case, directions, confirms "I'm on it", checks in</p></div>
+  <div class="box user" style="left:56px; top:390px; width:210px;"><h3>🗺️ Coordinator</h3><p>Live map: open cases, beds, volunteers, every decision explained</p></div>
+  <div class="box user" style="left:56px; top:510px; width:210px;"><h3>🛏️ Shelter desk</h3><p>Updates free beds; fresher counts get priority</p></div>
+
+  <!-- frontend -->
+  <div class="box aws" style="left:350px; top:300px; width:230px;"><h3>Amplify Hosting</h3><p>Next.js web app (static export), built from GitHub on every push</p></div>
+  <div class="box aws" style="left:350px; top:560px; width:230px;"><h3>Amazon Location Service</h3><p>Maps v2 dark style; API key limited to map tiles and our own site</p></div>
+
+  <!-- api -->
+  <div class="box aws" style="left:650px; top:300px; width:220px;"><h3>API Gateway</h3><p>HTTP API · /reports /state /cases /shelters</p></div>
+
+  <div class="group" style="left:930px; top:120px; width:630px; height:560px;"><span>Dispatch core (AWS SAM stack)</span></div>
+  <div class="box aws" style="left:955px; top:290px; width:250px;"><h3>Lambda · api</h3><p>Triage → rank shelters (distance + freshness + who they accept) → lock beds → assign volunteer</p></div>
+
+  <div class="box oss" style="left:955px; top:140px; width:250px; height:118px;"><h3>Strands Agents</h3><p>Typed <b>submit_triage</b> tool + deterministic safety guards on the output</p></div>
+  <div class="box aws" style="left:1270px; top:140px; width:270px;"><h3>Amazon Bedrock</h3><p>Claude Sonnet 4.6 — first choice</p>
+    <span class="tag warnTag">fallback chain: Gemini → keyword rules</span></div>
+
+  <div class="box aws hard" style="left:1270px; top:300px; width:270px;"><h3>DynamoDB</h3><p>Shelters · cases · volunteers</p>
+    <span class="tag">bedsFree ≥ n conditional write = atomic bed hold</span></div>
+
+  <div class="box aws hard" style="left:955px; top:470px; width:250px;"><h3>EventBridge Scheduler</h3><p>One-time timer per hold (20 min), deletes itself after firing</p></div>
+  <div class="box aws" style="left:1270px; top:470px; width:270px;"><h3>Lambda · release-hold</h3><p>Hold expired &amp; not confirmed → release beds → re-route to next shelter</p></div>
+
+  <div class="box" style="left:955px; top:600px; width:585px; border-style:dashed;"><h3 style="font-size:14px;">Infrastructure as code: AWS SAM / CloudFormation · CI: GitHub → Amplify · Tests: 29 (moto) incl. concurrent last-bed race</h3></div>
+
+  <svg width="1600" height="730">
+    <defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8fa0d0"/></marker>
+          <marker id="o" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ccf91"/></marker></defs>
+    <g stroke="#8fa0d0" stroke-width="2" fill="none" marker-end="url(#a)">
+      <path d="M266,190 C310,190 310,330 348,330"/>
+      <path d="M266,310 C310,310 310,335 348,335"/>
+      <path d="M266,430 C310,430 310,345 348,345"/>
+      <path d="M266,550 C310,550 310,355 348,355"/>
+      <path d="M580,335 L648,335"/>
+      <path d="M870,335 L953,335"/>
+      <path d="M1080,289 L1080,262"/>
+      <path d="M1205,190 L1268,190"/>
+      <path d="M465,385 L465,558"/>
+    </g>
+    <g stroke="#3ccf91" stroke-width="2.4" fill="none" marker-end="url(#o)">
+      <path d="M1205,335 L1268,335"/>
+      <path d="M1080,390 L1080,468"/>
+      <path d="M1205,515 L1268,515"/>
+      <path d="M1405,470 L1405,392"/>
+    </g>
+    <text x="598" y="325" fill="#9aa6c8" font-size="12">HTTPS</text>
+    <text x="1212" y="326" fill="#3ccf91" font-size="12">hold</text>
+    <text x="1090" y="440" fill="#3ccf91" font-size="12">schedule expiry</text>
+    <text x="1212" y="506" fill="#3ccf91" font-size="12">fires</text>
+    <text x="1412" y="440" fill="#3ccf91" font-size="12">release</text>
+    <text x="474" y="480" fill="#9aa6c8" font-size="12">map tiles</text>
+  </svg>
+
+  <div class="legend">Green arrows = the hard part: a bed can't be promised twice, and an unconfirmed hold releases itself and re-routes.</div>
+</div>
+</body>
+</html>

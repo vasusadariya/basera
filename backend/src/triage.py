@@ -160,17 +160,36 @@ def run_agent(model, text: str) -> dict:
     return _clean(captured)
 
 
+_SKIP_UNTIL: dict[str, float] = {}
+QUOTA_SKIP_S = 15 * 60
+
+
+def _is_quota_block(err: Exception) -> bool:
+    text = f"{type(err).__name__} {err}".lower()
+    return "too many tokens per day" in text or ("throttl" in text and "per day" in text)
+
+
 def triage_with_agent(text: str) -> tuple[dict, str]:
-    """Try each provider in order. Returns (triage, "provider:model")."""
+    """Try each provider in order. Returns (triage, "provider:model").
+
+    Circuit breaker: a provider that just failed with a daily-quota block is skipped for 15 minutes, so every
+    report doesn't pay ~3 s to rediscover it. It is retried automatically afterwards, so Bedrock takes over by
+    itself once its quota is provisioned."""
+    import time
+
     errors = []
     for name, model_id, make in providers():
+        if time.time() < _SKIP_UNTIL.get(name, 0):
+            continue
         try:
             return run_agent(make(), text), f"{name}:{model_id}"
         except Exception as e:
+            if _is_quota_block(e):
+                _SKIP_UNTIL[name] = time.time() + QUOTA_SKIP_S
             msg = f"{name} failed: {type(e).__name__}: {str(e)[:200]}"
             print(f"[triage] {msg}")
             errors.append(msg)
-    raise RuntimeError("; ".join(errors) or "no LLM provider configured")
+    raise RuntimeError("; ".join(errors) or "no LLM provider available")
 
 
 # ---------------- fallback ----------------
@@ -301,7 +320,7 @@ def triage(text: str) -> tuple[dict, str]:
             _POOL = ThreadPoolExecutor(max_workers=4)
         future = _POOL.submit(triage_with_agent, text)
         try:
-            result, source = future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "15")))
+            result, source = future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "20")))
             return apply_safety_guards(result, text), source
         except FutTimeout:
             print("[triage] agent timed out, using rules fallback")

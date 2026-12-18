@@ -45,7 +45,7 @@ Globals:
   Function:
     Runtime: python3.12
     Architectures: [x86_64]
-    MemorySize: 1024
+    MemorySize: 2048
     Timeout: 29
     Environment:
       Variables:

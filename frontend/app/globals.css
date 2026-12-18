@@ -136,3 +136,7 @@ button.round { width: 52px; height: 52px; border-radius: 50%; font-size: 1.6rem;
 .hero p { margin: 4px 0 0; max-width: 760px; }
 .button.primary-link { background: var(--warm); color: #1a1300; border-color: var(--warm); font-weight: 700; }
 @media (min-width: 900px) { .hero { flex-direction: row; align-items: center; justify-content: space-between; } }
+
+/* keep badges and the countdown on one line on narrow phones */
+.chip, .countdown { white-space: nowrap; }
+.case .row.gap { flex-wrap: wrap; row-gap: 6px; }

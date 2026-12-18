@@ -293,3 +293,38 @@ def test_state_survives_missing_map_key(monkeypatch):
     code, s = call("GET", "/state")
     assert code == 200 and s["mapStyleUrl"] is None
     app._MAP.clear()
+
+
+def test_quota_block_is_skipped_for_a_while(monkeypatch):
+    import time
+    triage._SKIP_UNTIL.clear()
+    calls = []
+
+    def fake_run(model, text):
+        calls.append(model)
+        if model == "B":
+            raise RuntimeError("ThrottlingException: Too many tokens per day, please wait")
+        return triage._clean({"people": 1, "vulnerable": [], "urgency": "normal", "needs": [], "landmark": "",
+                              "summary_en": "x", "adult_men": True})
+
+    monkeypatch.setattr(triage, "providers", lambda: [("bedrock", "c", lambda: "B"), ("gemini", "g", lambda: "G")])
+    monkeypatch.setattr(triage, "run_agent", fake_run)
+    triage.triage_with_agent("x")
+    triage.triage_with_agent("y")
+    assert calls == ["B", "G", "G"]  # Bedrock tried once, then skipped
+    triage._SKIP_UNTIL["bedrock"] = time.time() - 1  # skip window over -> retried
+    triage.triage_with_agent("z")
+    assert calls[-2:] == ["B", "G"]
+    triage._SKIP_UNTIL.clear()
+
+
+def test_timeline_explains_skipped_nearer_shelter():
+    report("ek bachcha akela hai")  # takes Moolchand's only bed
+    _, second = report("ek bachcha akela hai")
+    msgs = [e["msg"] for e in second["timeline"]]
+    assert any(m.startswith("Skipped Moolchand Family Shelter") and "full" in m for m in msgs)
+
+
+def test_timeline_explains_group_mismatch():
+    _, case = report("ek aadmi so raha hai", where=(28.5910, 77.2270))  # standing at the women & children shelter
+    assert any("Lodhi Road" in e["msg"] and "doesn't take men" in e["msg"] for e in case["timeline"])
