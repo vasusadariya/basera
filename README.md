@@ -126,4 +126,4 @@ Next.js, React, Leaflet and react-leaflet (BSD/MIT), OpenStreetMap contributors 
 Strands Agents (Apache-2.0), google-genai (optional second provider), boto3, moto (tests).
 
 ## Team HackOps
-Vasu Sadariya (lead) · Devang Vala · Jeet Tandel
+Vasu Sadariya (lead) · Devang Vala · Jeet Tandel · Aryan Sawant
