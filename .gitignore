@@ -19,3 +19,4 @@ frontend/.env*.local
 .env
 *.csv
 .DS_Store
+frontend/AGENTS.md

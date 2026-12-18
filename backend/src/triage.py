@@ -48,6 +48,7 @@ def _clean(result: dict) -> dict:
 def triage_with_agent(text: str) -> dict:
     from strands import Agent, tool  # imported lazily: keeps cold starts fast for the other routes
     from strands.models import BedrockModel
+    from strands.retry import ModelRetryStrategy
 
     captured: dict = {}
 
@@ -84,7 +85,14 @@ def triage_with_agent(text: str) -> dict:
         temperature=0,
         max_tokens=600,
     )
-    agent = Agent(model=model, tools=[submit_triage], system_prompt=SYSTEM_PROMPT, callback_handler=None)
+    # Fail fast: at 1 AM a dispatch can't wait through long throttling backoffs; the rules fallback takes over.
+    retry = ModelRetryStrategy(
+        max_attempts=int(os.environ.get("AGENT_MAX_ATTEMPTS", "2")), initial_delay=1.0, max_delay=3.0
+    )
+    agent = Agent(
+        model=model, tools=[submit_triage], system_prompt=SYSTEM_PROMPT,
+        callback_handler=None, retry_strategy=retry,
+    )
     agent(f"Night-patrol report:\n{text}")
     if not captured:
         raise RuntimeError("agent finished without calling submit_triage")
@@ -172,6 +180,10 @@ def triage(text: str) -> tuple[dict, str]:
                 f"bedrock:{os.environ.get('MODEL_ID', '')}"
         except FutTimeout:
             print("[triage] agent timed out, using rules fallback")
+            # still log the real reason once the background call finishes (throttling, access, ...)
+            future.add_done_callback(
+                lambda f: f.exception() and print(f"[triage] late agent error: {type(f.exception()).__name__}: {f.exception()}")
+            )
         except Exception as e:
             print(f"[triage] agent failed, using rules fallback: {type(e).__name__}: {e}")
     return triage_with_rules(text), "rules-fallback"
