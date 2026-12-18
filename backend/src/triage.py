@@ -1,7 +1,8 @@
 """Turn a volunteer's messy Hinglish report into a structured case.
 
-Primary: a Strands agent on Amazon Bedrock that must call `submit_triage`.
-Fallback: keyword rules, so a Bedrock quota or outage never stops a dispatch.
+Primary: a Strands agent that must call the typed `submit_triage` tool, on Amazon Bedrock first and
+(optionally) Gemini second, so a new-account Bedrock quota block doesn't take the agent away.
+Last resort: keyword rules, so no outage ever stops a dispatch.
 """
 import os
 import re
@@ -45,9 +46,75 @@ def _clean(result: dict) -> dict:
     }
 
 
-def triage_with_agent(text: str) -> dict:
-    from strands import Agent, tool  # imported lazily: keeps cold starts fast for the other routes
+_SESSION = {"session": None, "expires": 0.0}
+
+
+def bedrock_session():
+    """Optional cross-account Bedrock: if BEDROCK_ROLE_ARN is set, assume that role (in a teammate's account with
+    Bedrock quota) using short-lived STS credentials. Cached until 2 minutes before they expire."""
+    role = os.environ.get("BEDROCK_ROLE_ARN", "").strip()
+    if not role:
+        return None
+    import time
+
+    import boto3
+
+    if _SESSION["session"] is not None and time.time() < _SESSION["expires"]:
+        return _SESSION["session"]
+    kwargs = {"RoleArn": role, "RoleSessionName": "basera-triage", "DurationSeconds": 900}
+    if os.environ.get("BEDROCK_EXTERNAL_ID"):
+        kwargs["ExternalId"] = os.environ["BEDROCK_EXTERNAL_ID"]
+    creds = boto3.client("sts").assume_role(**kwargs)["Credentials"]
+    _SESSION["session"] = boto3.Session(
+        aws_access_key_id=creds["AccessKeyId"],
+        aws_secret_access_key=creds["SecretAccessKey"],
+        aws_session_token=creds["SessionToken"],
+        region_name=os.environ.get("BEDROCK_REGION") or os.environ.get("AWS_REGION", "us-west-2"),
+    )
+    _SESSION["expires"] = time.time() + 780
+    return _SESSION["session"]
+
+
+def _bedrock_model():
     from strands.models import BedrockModel
+
+    session = bedrock_session()
+    where = {"boto_session": session} if session else {
+        "region_name": os.environ.get("BEDROCK_REGION") or os.environ.get("AWS_REGION", "us-west-2")
+    }
+    return BedrockModel(
+        model_id=os.environ.get("MODEL_ID", "global.anthropic.claude-sonnet-4-6"),
+        temperature=0,
+        max_tokens=600,
+        **where,
+    )
+
+
+def _gemini_model():
+    from strands.models.gemini import GeminiModel
+
+    return GeminiModel(
+        client_args={"api_key": os.environ["GEMINI_API_KEY"]},
+        model_id=os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash"),
+        params={"temperature": 0, "max_output_tokens": 600},
+    )
+
+
+def providers():
+    """LLM providers to try, in order. Bedrock first: it takes over automatically the moment its quota arrives."""
+    order = [p.strip() for p in os.environ.get("LLM_PROVIDERS", "bedrock,gemini").split(",") if p.strip()]
+    out = []
+    for name in order:
+        if name == "bedrock":
+            out.append(("bedrock", os.environ.get("MODEL_ID", "global.anthropic.claude-sonnet-4-6"), _bedrock_model))
+        elif name == "gemini" and os.environ.get("GEMINI_API_KEY"):
+            out.append(("gemini", os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash"), _gemini_model))
+    return out
+
+
+def run_agent(model, text: str) -> dict:
+    """One Strands agent run: the model must call the typed `submit_triage` tool."""
+    from strands import Agent, tool  # imported lazily: keeps cold starts fast for the other routes
     from strands.retry import ModelRetryStrategy
 
     captured: dict = {}
@@ -79,13 +146,7 @@ def triage_with_agent(text: str) -> dict:
         )
         return "recorded"
 
-    model = BedrockModel(
-        model_id=os.environ.get("MODEL_ID", "global.anthropic.claude-sonnet-4-6"),
-        region_name=os.environ.get("AWS_REGION", "us-west-2"),
-        temperature=0,
-        max_tokens=600,
-    )
-    # Fail fast: at 1 AM a dispatch can't wait through long throttling backoffs; the rules fallback takes over.
+    # Fail fast: at 1 AM a dispatch can't wait through long throttling backoffs; the next provider takes over.
     retry = ModelRetryStrategy(
         max_attempts=int(os.environ.get("AGENT_MAX_ATTEMPTS", "2")), initial_delay=1.0, max_delay=3.0
     )
@@ -97,6 +158,19 @@ def triage_with_agent(text: str) -> dict:
     if not captured:
         raise RuntimeError("agent finished without calling submit_triage")
     return _clean(captured)
+
+
+def triage_with_agent(text: str) -> tuple[dict, str]:
+    """Try each provider in order. Returns (triage, "provider:model")."""
+    errors = []
+    for name, model_id, make in providers():
+        try:
+            return run_agent(make(), text), f"{name}:{model_id}"
+        except Exception as e:
+            msg = f"{name} failed: {type(e).__name__}: {str(e)[:200]}"
+            print(f"[triage] {msg}")
+            errors.append(msg)
+    raise RuntimeError("; ".join(errors) or "no LLM provider configured")
 
 
 # ---------------- fallback ----------------
@@ -176,8 +250,7 @@ def triage(text: str) -> tuple[dict, str]:
             _POOL = ThreadPoolExecutor(max_workers=4)
         future = _POOL.submit(triage_with_agent, text)
         try:
-            return future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "15"))), \
-                f"bedrock:{os.environ.get('MODEL_ID', '')}"
+            return future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "15")))
         except FutTimeout:
             print("[triage] agent timed out, using rules fallback")
             # still log the real reason once the background call finishes (throttling, access, ...)

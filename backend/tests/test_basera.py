@@ -188,3 +188,51 @@ def test_child_alone_can_use_women_and_children_shelter():
     t = triage.triage_with_rules("ek bachcha akela hai")
     assert t["adult_men"] is False
     assert core.required_groups(t) == {"children"}
+
+
+def test_cross_account_session_uses_sts(monkeypatch):
+    monkeypatch.setenv("BEDROCK_ROLE_ARN", "arn:aws:iam::123456789012:role/basera-bedrock-invoker")
+    monkeypatch.setenv("BEDROCK_EXTERNAL_ID", "basera-hackops")
+    triage._SESSION.update(session=None, expires=0.0)
+    s = triage.bedrock_session()
+    assert s is not None and s.get_credentials().token  # temporary STS credentials
+    assert triage.bedrock_session() is s  # cached
+    monkeypatch.delenv("BEDROCK_ROLE_ARN")
+    triage._SESSION.update(session=None, expires=0.0)
+    assert triage.bedrock_session() is None
+
+
+def test_provider_chain_falls_through_to_second_provider(monkeypatch):
+    calls = []
+
+    def fake_run(model, text):
+        calls.append(model)
+        if model == "BEDROCK":
+            raise RuntimeError("ThrottlingException: Too many tokens per day")
+        return triage._clean({"people": 2, "vulnerable": ["child"], "urgency": "critical", "needs": ["blanket"],
+                              "landmark": "flyover", "summary_en": "x", "adult_men": True})
+
+    monkeypatch.setattr(triage, "providers", lambda: [("bedrock", "claude", lambda: "BEDROCK"),
+                                                      ("gemini", "gemini-x", lambda: "GEMINI")])
+    monkeypatch.setattr(triage, "run_agent", fake_run)
+    result, source = triage.triage_with_agent("ek bachcha")
+    assert calls == ["BEDROCK", "GEMINI"] and source == "gemini:gemini-x" and result["people"] == 2
+
+
+def test_providers_skip_gemini_without_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_PROVIDERS", "bedrock,gemini")
+    assert [p[0] for p in triage.providers()] == ["bedrock"]
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    assert [p[0] for p in triage.providers()] == ["bedrock", "gemini"]
+
+
+def test_full_report_uses_agent_source_when_available(monkeypatch):
+    monkeypatch.setenv("TRIAGE_MODE", "agent")
+    monkeypatch.setattr(triage, "triage_with_agent", lambda text: (
+        triage._clean({"people": 1, "vulnerable": ["elderly"], "urgency": "high", "needs": ["blanket"],
+                       "landmark": "AIIMS", "summary_en": "Elderly man without a blanket.", "adult_men": True}),
+        "gemini:gemini-2.5-flash"))
+    _, case = report("ek budhe baba AIIMS ke bahar")
+    assert case["triageSource"] == "gemini:gemini-2.5-flash"
+    assert any("Gemini" in e["msg"] for e in case["timeline"])

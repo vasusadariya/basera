@@ -11,6 +11,26 @@ Parameters:
     Type: Number
     Default: 20
     Description: Minutes a bed stays locked before it is released and the case re-routed
+  LlmProviders:
+    Type: String
+    Default: bedrock,gemini
+    Description: Order in which the triage agent tries LLM providers (bedrock, gemini)
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Optional Google Gemini API key - second provider while the new-account Bedrock quota is pending
+  GeminiModelId:
+    Type: String
+    Default: gemini-2.5-flash
+  BedrockRoleArn:
+    Type: String
+    Default: ""
+    Description: Optional IAM role in another AWS account to call Bedrock through (cross-account, STS). Empty = this account.
+  BedrockExternalId:
+    Type: String
+    Default: basera-hackops
+    Description: External ID required by the cross-account role's trust policy
   DemoKey:
     Type: String
     NoEcho: true
@@ -109,6 +129,11 @@ Resources:
       Environment:
         Variables:
           DEMO_KEY: !Ref DemoKey
+          BEDROCK_ROLE_ARN: !Ref BedrockRoleArn
+          LLM_PROVIDERS: !Ref LlmProviders
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL_ID: !Ref GeminiModelId
+          BEDROCK_EXTERNAL_ID: !Ref BedrockExternalId
           RELEASE_FUNCTION_ARN: !GetAtt ReleaseHoldFunction.Arn
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
       Policies:
@@ -121,6 +146,9 @@ Resources:
               Resource:
                 - arn:aws:bedrock:*:*:inference-profile/*
                 - arn:aws:bedrock:*::foundation-model/*
+            - Effect: Allow
+              Action: [sts:AssumeRole]
+              Resource: arn:aws:iam::*:role/basera-bedrock-invoker
             - Effect: Allow
               Action: [aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe]
               Resource: "*"

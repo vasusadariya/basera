@@ -27,12 +27,14 @@ export function Countdown({ until, now }: { until?: number; now: number }) {
 }
 
 export function SourceBadge({ source }: { source: string }) {
-  const bedrock = source?.startsWith("bedrock");
-  return (
-    <span className={`source ${bedrock ? "bedrock" : "rules"}`}>
-      {bedrock ? `Triaged by Strands agent · Bedrock (${source.split(":")[1] || "model"})` : "Triaged by rules fallback"}
-    </span>
-  );
+  const [provider, model] = (source || "").split(":");
+  const label =
+    provider === "bedrock"
+      ? `Triaged by Strands agent · Amazon Bedrock (${model})`
+      : provider === "gemini"
+        ? `Triaged by Strands agent · Gemini (${model}) · Bedrock quota pending`
+        : "Triaged by rules fallback";
+  return <span className={`source ${provider === "rules-fallback" || !provider ? "rules" : "bedrock"}`}>{label}</span>;
 }
 
 export function Timeline({ events, limit }: { events: Case["timeline"]; limit?: number }) {

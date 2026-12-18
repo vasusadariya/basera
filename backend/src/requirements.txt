@@ -1,2 +1,2 @@
-strands-agents>=1.70,<2
+strands-agents[gemini]>=1.70,<2
 boto3>=1.35

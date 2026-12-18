@@ -27,7 +27,7 @@ oversold:
 | A late timer fires after the volunteer confirmed | State transitions are conditional (`HELD → CONFIRMED` / `HELD → REROUTING`, same hold attempt), so stale timers do nothing | DynamoDB |
 | "12 beds free", updated 5 hours ago | **Freshness-weighted ranking**: stale counts are penalised as if they were 6 km further away | Lambda |
 | An uncle with a child, or a mother with kids | Groups are matched to shelters that accept them (no men in women-only shelters) | Strands agent + rules |
-| Bedrock quota or outage at 1 AM | The agent has a 15 s budget; past that, a keyword fallback triages the report, so dispatch never stops | Strands Agents on Amazon Bedrock |
+| Bedrock quota or outage at 1 AM | Provider chain: Amazon Bedrock first, then a second model through the same Strands agent, then keyword rules; 15 s total budget, so dispatch never stops | Strands Agents on Amazon Bedrock |
 
 ## Architecture
 ```mermaid
@@ -74,6 +74,17 @@ the environment variable `NEXT_PUBLIC_API_URL` to `$API`.
 Options: `ModelId` (default `global.anthropic.claude-sonnet-4-6`) and `HoldMinutes` (default 20) are stack
 parameters.
 
+**Second provider (optional).** Our own AWS account was created for this hackathon, and new accounts can
+start with a Bedrock daily token quota of 0 until AWS Support provisions it. While that is pending, the same Strands
+agent can also run on Gemini (`GeminiApiKey` parameter). Bedrock stays first in `LlmProviders`, so it takes over
+automatically as soon as the quota arrives. The UI labels every case with the provider that triaged it.
+
+**Cross-account Bedrock (optional).** Brand-new AWS accounts can start with a Bedrock daily token quota of 0.
+If that happens, a team member's account with working quota can run `scripts/teammate_bedrock_role.sh` in
+CloudShell. It creates an invoke-only IAM role trusted by Basera's account (with an external ID), and Basera calls
+Bedrock through short-lived STS credentials:
+`sam deploy --parameter-overrides DemoKey=... BedrockRoleArn=arn:aws:iam::<teammate>:role/basera-bedrock-invoker`.
+
 ### The last-bed race
 ```bash
 API=$API DEMO_KEY=<your-secret> ./scripts/race_demo.sh
@@ -81,7 +92,7 @@ API=$API DEMO_KEY=<your-secret> ./scripts/race_demo.sh
 
 ### Tests
 ```bash
-cd backend && pytest -q    # 17 tests: concurrent last-bed race, multi-bed holds, expiry + re-route,
+cd backend && pytest -q    # 21 tests: concurrent last-bed race, multi-bed holds, expiry + re-route,
                            # stale-timer safety, freshness ranking, group matching, agent fallback
 ```
 
@@ -112,7 +123,7 @@ free text written by volunteers.
 
 ## Credits
 Next.js, React, Leaflet and react-leaflet (BSD/MIT), OpenStreetMap contributors and CARTO basemaps,
-Strands Agents (Apache-2.0), boto3, moto (tests).
+Strands Agents (Apache-2.0), google-genai (optional second provider), boto3, moto (tests).
 
 ## Team HackOps
 Vasu Sadariya (lead) · Devang Vala · Jeet Tandel

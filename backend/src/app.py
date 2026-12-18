@@ -72,7 +72,10 @@ def post_report(event):
     result, source = triage_mod.triage(text)
     case.update(triage=result, triageSource=source)
     who = ", ".join(result["vulnerable"]) or "adult"
-    by = "Strands agent on Amazon Bedrock" if source.startswith("bedrock") else "rules (Bedrock unavailable)"
+    by = {
+        "bedrock": "Strands agent on Amazon Bedrock",
+        "gemini": "Strands agent (Gemini; Bedrock quota pending)",
+    }.get(source.split(":")[0], "rules fallback (LLM unavailable)")
     core.add_event(case, f"Triaged by {by}: {result['urgency'].upper()} — {result['people']} person(s), {who}")
 
     core.place_case(case)
