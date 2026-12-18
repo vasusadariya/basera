@@ -1,4 +1,4 @@
-# 🔥 Basera — a bed for tonight
+# Basera — a bed for tonight
 
 **It's 1 AM in a Delhi cold wave. A volunteer finds someone sleeping under a flyover.**
 They type or speak one line, in Hinglish: *"Flyover ke neeche ek budhe uncle aur ek bachcha, kambal nahi hai."*
