@@ -201,6 +201,41 @@ def _count_people(t: str) -> int:
     return max(1, min(20, total))
 
 
+def _plain_summary(people: int, vulnerable: list[str], adult_men: bool, landmark: str, needs: list[str]) -> str:
+    """Readable English for the coordinator, e.g. 'An elderly woman is sleeping out in the cold, no blanket.'"""
+    v = set(vulnerable)
+    if people == 1:
+        if "child" in v:
+            who = "A child"
+        elif "woman" in v:
+            who = "An elderly woman" if "elderly" in v else "A woman"
+        else:
+            who = "An elderly man" if "elderly" in v else "A man" if adult_men else "One person"
+        verb = "is"
+    elif not ({"woman", "child"} & v):
+        who = f"{people} people" + (", including elderly" if "elderly" in v else "")
+        verb = "are"
+    else:
+        parts = []
+        if "woman" in v:
+            parts.append("a woman")
+        if adult_men:
+            parts.append("an elderly man" if "elderly" in v else "a man")
+        if "child" in v:
+            parts.append("children" if people - len(parts) > 1 else "a child")
+        who = (" and ".join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else parts[0]).capitalize() \
+            if parts else f"{people} people"
+        verb = "are"
+    where = f" near {landmark}" if landmark else ""
+    extra = []
+    if "blanket" in needs:
+        extra.append("no blanket")
+    if "sick" in v:
+        extra.append("may be unwell")
+    tail = f", {' and '.join(extra)}" if extra else ""
+    return f"{who} {verb} sleeping out in the cold{where}{tail}."
+
+
 def triage_with_rules(text: str) -> dict:
     t = text.lower()
     vulnerable = [k for k, pat in _WORDS.items() if re.search(pat, t)]
@@ -222,14 +257,13 @@ def triage_with_rules(text: str) -> dict:
     landmark = ""
     m = re.search(r"([\w\s]{3,40}?)\s+(ke\s+(paas|neeche|niche|saamne|bahar)|near|under|outside)\b", t)
     if m:
-        landmark = m.group(0).strip()
+        landmark = text[m.start(1):m.end(1)].strip()  # same span from the original text, original casing
 
     adult_men = bool(re.search(_MALE, t)) or not ({"woman", "child"} & set(vulnerable))
-    who = ", ".join(vulnerable) if vulnerable else "adult"
     return _clean({
         "adult_men": adult_men,
         "people": people, "vulnerable": vulnerable, "urgency": urgency, "needs": needs,
-        "landmark": landmark, "summary_en": f"{people} person(s) ({who}) sleeping out in the cold; urgency {urgency}.",
+        "landmark": landmark, "summary_en": _plain_summary(people, vulnerable, adult_men, landmark, needs),
     })
 
 

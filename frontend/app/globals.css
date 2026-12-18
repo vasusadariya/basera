@@ -128,3 +128,11 @@ button.round { width: 52px; height: 52px; border-radius: 50%; font-size: 1.6rem;
 .demo .row { margin-top: 10px; }
 
 .foot { text-align: center; color: var(--muted); font-size: 0.75rem; padding: 24px 16px 40px; }
+
+/* hero */
+.hero { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--radius);
+  background: linear-gradient(135deg, #1b2340 0%, #2a1d12 100%); border: 1px solid var(--line); }
+.hero h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+.hero p { margin: 4px 0 0; max-width: 760px; }
+.button.primary-link { background: var(--warm); color: #1a1300; border-color: var(--warm); font-weight: 700; }
+@media (min-width: 900px) { .hero { flex-direction: row; align-items: center; justify-content: space-between; } }

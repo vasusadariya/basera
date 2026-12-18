@@ -22,8 +22,12 @@ export function Countdown({ until, now }: { until?: number; now: number }) {
   if (!until) return null;
   const left = Math.max(0, Math.round(until - now));
   const m = Math.floor(left / 60);
-  const s = String(left % 60).padStart(2, "0");
-  return <span className={`countdown ${left < 120 ? "urgent" : ""}`}>⏳ {m}:{s}</span>;
+  const s = left % 60;
+  return (
+    <span className={`countdown ${left < 120 ? "urgent" : ""}`} title="Time left before the bed is released">
+      ⏳ {m}m {String(s).padStart(2, "0")}s left
+    </span>
+  );
 }
 
 export function SourceBadge({ source }: { source: string }) {
@@ -38,12 +42,15 @@ export function SourceBadge({ source }: { source: string }) {
 }
 
 export function Timeline({ events, limit }: { events: Case["timeline"]; limit?: number }) {
-  const list = limit ? events.slice(-limit) : events;
+  // compact view: always keep warnings (e.g. "last bed was just taken") plus the latest events
+  const list = limit
+    ? events.filter((e, i) => e.kind === "warn" || e.kind === "error" || i >= events.length - limit)
+    : events;
   return (
     <ol className="timeline">
       {list.map((e, i) => (
         <li key={i} className={`tl-${e.kind}`}>
-          <time>{new Date(e.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+          <time>{new Date(e.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}</time>
           <span>{e.msg}</span>
         </li>
       ))}

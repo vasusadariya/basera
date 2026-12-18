@@ -45,6 +45,10 @@ export default function VolunteerView() {
         </select>
       </label>
 
+      {!volunteer && (
+        <p className="muted">Pick your name to see the case Basera has assigned to you, with directions and one button to confirm.</p>
+      )}
+
       {volunteer && !myCase && (
         <div className="card">
           <b>{volunteer.status === "AVAILABLE" ? "You’re available." : "You’re marked busy."}</b>

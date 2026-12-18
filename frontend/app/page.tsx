@@ -1,5 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import CaseCard from "@/components/CaseCard";
 import { ageLabel, api, freshness, store } from "@/lib/api";
@@ -36,8 +37,31 @@ export default function Coordinator() {
     }
   }
 
+  async function race() {
+    const where = { lat: 28.5645, lng: 77.2345 };
+    await api.reset(demoKey);
+    await Promise.all([
+      api.report({ text: "Moolchand flyover ke neeche ek bachcha akela so raha hai, kambal nahi hai", ...where, reporter: "Volunteer A" }),
+      api.report({ text: "Flyover ke paas ek chhota bachcha thand mein kaanp raha hai", ...where, reporter: "Volunteer B" }),
+    ]);
+  }
+
   return (
     <div className="stack">
+      <section className="hero">
+        <div>
+          <h1>A bed for tonight, before the cold does harm.</h1>
+          <p className="muted">
+            Volunteers report someone sleeping out in a Delhi cold wave, in Hinglish. Basera’s agent locks a real shelter bed
+            and sends the nearest volunteer with blankets, and nobody is sent to a bed that’s already gone.
+          </p>
+        </div>
+        <div className="row gap wrap">
+          <Link href="/report/" className="button primary-link">Report someone in the cold</Link>
+          <Link href="/volunteer/" className="button">I’m a volunteer</Link>
+        </div>
+      </section>
+
       <section className="stats">
         <div className="stat">
           <b>{open.length}</b>
@@ -139,6 +163,9 @@ export default function Coordinator() {
           />
           <button disabled={!demoKey || !!busy} onClick={() => run("reset", () => api.reset(demoKey))}>
             Reset demo data
+          </button>
+          <button disabled={!demoKey || !!busy} onClick={() => run("race", race)}>
+            Run the last-bed race (2 reports, 1 bed)
           </button>
           <span className="muted small">Hold time: {state.holdMinutes} min</span>
         </div>

@@ -42,6 +42,7 @@ export default function Report() {
     try {
       const c = await api.report({ text, lat: where.lat, lng: where.lng, reporter: reporter || "Volunteer" });
       setResult(c);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setError((err as Error).message);
     } finally {
