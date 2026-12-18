@@ -106,28 +106,38 @@ export default function MapView({
   useEffect(() => {
     if (!el.current) return;
     const useAmazon = !!styleUrl && provider === "amazon";
+    // frame all shelters from the start (no dependence on load timing)
+    const pts = (latest.current.shelterFC.features as GeoJSON.Feature<GeoJSON.Point>[]).map((f) => f.geometry.coordinates);
+    const lngs = pts.map((p) => p[0]), lats = pts.map((p) => p[1]);
+    const framing = pts.length > 1
+      ? { bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] as [[number, number], [number, number]],
+          fitBoundsOptions: { padding: 48 } }
+      : { center: [77.235, 28.61] as [number, number], zoom: 11.3 };
     const m = new MlMap({
       container: el.current,
       style: useAmazon ? (styleUrl as string) : FALLBACK_STYLE,
-      center: [77.235, 28.61],
-      zoom: 11.3,
+      ...framing,
       attributionControl: { compact: true },
     });
     map.current = m;
     m.addControl(new NavigationControl({ showCompass: false }), "top-left");
 
-    // If Amazon Location fails to load (key, quota, network), fall back to OpenStreetMap.
+    // If the Amazon Location style itself can't load (key, quota, network), fall back to OpenStreetMap.
+    // Slow tiles are NOT a failure: we only wait for the style document.
+    let styleReady = false;
     const failTimer = setTimeout(() => {
-      if (useAmazon && !m.isStyleLoaded()) setProvider("osm");
-    }, 8000);
+      if (useAmazon && !styleReady) setProvider("osm");
+    }, 10000);
     m.on("error", (e) => {
-      if (useAmazon && !m.isStyleLoaded()) {
+      if (useAmazon && !styleReady) {
         console.warn("Amazon Location style failed, using fallback", e?.error);
         setProvider("osm");
       }
     });
 
-    m.on("load", () => {
+    // style.load fires as soon as the style is ready (before tiles), so markers appear immediately
+    m.once("style.load", () => {
+      styleReady = true;
       clearTimeout(failTimer);
       const d = latest.current;
       m.addSource("lines", { type: "geojson", data: d.lineFC });
@@ -157,13 +167,6 @@ export default function MapView({
           m.getCanvas().style.cursor = "";
           popup.remove();
         });
-      }
-      // frame all shelters on first load
-      const pts = (d.shelterFC.features as GeoJSON.Feature<GeoJSON.Point>[]).map((f) => f.geometry.coordinates);
-      if (pts.length > 1) {
-        const lngs = pts.map((p) => p[0]), lats = pts.map((p) => p[1]);
-        m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-          { padding: 48, duration: 0 });
       }
       setReady(true);
     });
