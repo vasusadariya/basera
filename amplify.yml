@@ -5,9 +5,14 @@ applications:
       phases:
         preBuild:
           commands:
+            # Next.js 16 needs Node >= 20.9; Amplify's build image ships nvm
+            - nvm install 22
+            - nvm use 22
+            - node -v
             - npm ci
         build:
           commands:
+            - echo "NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL"
             - npm run build
       artifacts:
         baseDirectory: out
