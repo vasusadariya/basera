@@ -30,6 +30,29 @@ def _body(event) -> dict:
         return {}
 
 
+_MAP: dict = {}
+
+
+def map_style_url() -> str | None:
+    """Amazon Location Service v2 style URL (dark Standard style). The key is public by design: it is restricted
+    to map tiles and to our own site, so the browser may see it. Looked up once per Lambda container."""
+    name = os.environ.get("MAP_KEY_NAME")
+    if not name:
+        return None
+    if "url" not in _MAP:
+        try:
+            import boto3
+
+            key = boto3.client("location").describe_key(KeyName=name)["Key"]
+            region = os.environ.get("AWS_REGION", "us-west-2")
+            _MAP["url"] = (f"https://maps.geo.{region}.amazonaws.com/v2/styles/Standard/descriptor"
+                           f"?color-scheme=Dark&key={key}")
+        except Exception as e:
+            print(f"[map] could not read Amazon Location key: {type(e).__name__}: {e}")
+            _MAP["url"] = None
+    return _MAP["url"]
+
+
 def _sorted_cases() -> list[dict]:
     return sorted(store.scan_all("cases"), key=lambda c: c.get("createdAt", 0), reverse=True)
 
@@ -43,6 +66,7 @@ def get_state(_event):
         "volunteers": sorted(store.scan_all("volunteers"), key=lambda v: v["name"]),
         "cases": _sorted_cases()[:50],
         "landmarks": [{"name": n, "lat": la, "lng": ln} for n, la, ln in seed.LANDMARKS],
+        "mapStyleUrl": map_style_url(),
     })
 
 

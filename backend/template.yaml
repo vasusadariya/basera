@@ -31,6 +31,10 @@ Parameters:
     Type: String
     Default: basera-hackops
     Description: External ID required by the cross-account role's trust policy
+  MapAllowedReferers:
+    Type: CommaDelimitedList
+    Default: "https://basera-rakhl2.amplify.app/*,http://localhost:3000/*"
+    Description: Sites allowed to use the Amazon Location map key
   DemoKey:
     Type: String
     NoEcho: true
@@ -72,6 +76,17 @@ Resources:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions: [{ AttributeName: id, AttributeType: S }]
       KeySchema: [{ AttributeName: id, KeyType: HASH }]
+
+  # Amazon Location Service (v2 maps). The key can only fetch map tiles, and only from our own site.
+  MapKey:
+    Type: AWS::Location::APIKey
+    Properties:
+      KeyName: !Sub "${AWS::StackName}-map"
+      NoExpiry: true
+      Restrictions:
+        AllowActions: [geo-maps:GetTile, geo-maps:GetStaticMap]
+        AllowResources: [!Sub "arn:aws:geo-maps:${AWS::Region}::provider/default"]
+        AllowReferers: !Ref MapAllowedReferers
 
   BaseraApi:
     Type: AWS::Serverless::HttpApi
@@ -133,6 +148,7 @@ Resources:
           LLM_PROVIDERS: !Ref LlmProviders
           GEMINI_API_KEY: !Ref GeminiApiKey
           GEMINI_MODEL_ID: !Ref GeminiModelId
+          MAP_KEY_NAME: !Sub "${AWS::StackName}-map"
           BEDROCK_EXTERNAL_ID: !Ref BedrockExternalId
           RELEASE_FUNCTION_ARN: !GetAtt ReleaseHoldFunction.Arn
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
@@ -146,6 +162,9 @@ Resources:
               Resource:
                 - arn:aws:bedrock:*:*:inference-profile/*
                 - arn:aws:bedrock:*::foundation-model/*
+            - Effect: Allow
+              Action: [geo:DescribeKey]
+              Resource: !GetAtt MapKey.Arn
             - Effect: Allow
               Action: [sts:AssumeRole]
               Resource: arn:aws:iam::*:role/basera-bedrock-invoker

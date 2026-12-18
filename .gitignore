@@ -19,4 +19,4 @@ frontend/.env*.local
 .env
 *.csv
 .DS_Store
-frontend/AGENTS.md
+frontend/public/maplibre-gl-worker.js

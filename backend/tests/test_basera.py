@@ -268,3 +268,28 @@ def test_agent_path_end_to_end_with_guard(monkeypatch):
     _, case = report("ek budhe uncle aur ek bachcha so rahe hain")
     s = store.get("shelters", case["shelterId"])
     assert {"men", "children"} <= set(s["accepts"])
+
+
+def test_map_style_url_from_amazon_location(monkeypatch):
+    import types
+    app._MAP.clear()
+    monkeypatch.delenv("MAP_KEY_NAME", raising=False)
+    assert app.map_style_url() is None
+    monkeypatch.setenv("MAP_KEY_NAME", "basera-map")
+    fake = types.SimpleNamespace(describe_key=lambda KeyName: {"Key": "v1.public.abc"})
+    monkeypatch.setattr(boto3, "client", lambda name, **kw: fake if name == "location" else None)
+    url = app.map_style_url()
+    assert url.startswith("https://maps.geo.us-west-2.amazonaws.com/v2/styles/Standard/descriptor")
+    assert "color-scheme=Dark" in url and url.endswith("key=v1.public.abc")
+    app._MAP.clear()
+
+
+def test_state_survives_missing_map_key(monkeypatch):
+    app._MAP.clear()
+    monkeypatch.setenv("MAP_KEY_NAME", "basera-map")
+    def boom(name, **kw):
+        raise RuntimeError("AccessDenied")
+    monkeypatch.setattr(boto3, "client", boom)
+    code, s = call("GET", "/state")
+    assert code == 200 and s["mapStyleUrl"] is None
+    app._MAP.clear()

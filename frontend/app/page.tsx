@@ -61,7 +61,7 @@ export default function Coordinator() {
       </section>
 
       <section className="grid-2">
-        <MapView shelters={state.shelters} volunteers={state.volunteers} cases={state.cases} now={now} />
+        <MapView shelters={state.shelters} volunteers={state.volunteers} cases={state.cases} now={now} styleUrl={state.mapStyleUrl} />
         <div className="feed">
           <h2>Live cases</h2>
           {open.length === 0 && <p className="muted">No open cases. Reports appear here within seconds.</p>}

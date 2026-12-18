@@ -59,7 +59,12 @@ a { color: inherit; }
 /* map */
 .map { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); min-height: 320px; }
 .map.skeleton { height: 460px; background: var(--panel); }
-.leaflet-container { background: #0e1424; }
+.map { position: relative; }
+.map-badge { position: absolute; right: 8px; bottom: 26px; font-size: 0.72rem; background: rgba(11,16,32,0.85);
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; color: var(--muted); pointer-events: none; }
+.maplibregl-popup.map-pop .maplibregl-popup-content { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  font-size: 0.82rem; padding: 8px 10px; }
+.maplibregl-popup.map-pop .maplibregl-popup-tip { display: none; }
 
 /* feed */
 .feed { display: flex; flex-direction: column; gap: 10px; max-height: 640px; overflow: auto; }

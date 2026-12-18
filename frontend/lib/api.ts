@@ -71,6 +71,7 @@ export type State = {
   volunteers: Volunteer[];
   cases: Case[];
   landmarks: Landmark[];
+  mapStyleUrl?: string | null;
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
