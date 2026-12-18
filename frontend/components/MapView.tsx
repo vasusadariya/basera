@@ -7,27 +7,25 @@ import { ageLabel, Case, freshness, Shelter, Volunteer } from "@/lib/api";
 // The worker file is copied into /public at build time (scripts/copy-maplibre-worker.mjs).
 setWorkerUrl("/maplibre-gl-worker.js");
 
+const C = { free: "#5cc59e", few: "#f2a541", full: "#e8634a", vol: "#8fb8e8", volBusy: "#26375a", critical: "#e8634a", other: "#f2a541" };
+
 // Used only if Amazon Location is unavailable, so the map never breaks.
 const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
   sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution: "© OpenStreetMap contributors",
-    },
+    osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" },
   },
-  layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-brightness-max": 0.55, "raster-saturation": -0.6 } }],
+  layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-brightness-max": 0.5, "raster-saturation": -0.7 } }],
 };
 
 function bedColor(free: number) {
-  if (free <= 0) return "#ff5d5d";
-  if (free <= 2) return "#f5a524";
-  return "#3ccf91";
+  if (free <= 0) return C.full;
+  if (free <= 2) return C.few;
+  return C.free;
 }
 
 type FC = GeoJSON.FeatureCollection;
+const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch] as string);
 
 function toGeo(shelters: Shelter[], volunteers: Volunteer[], cases: Case[], now: number) {
   const open = cases.filter((c) => c.status !== "RESOLVED");
@@ -38,9 +36,9 @@ function toGeo(shelters: Shelter[], volunteers: Volunteer[], cases: Case[], now:
       geometry: { type: "Point", coordinates: [s.lng, s.lat] },
       properties: {
         color: bedColor(s.bedsFree),
-        radius: 8 + Math.min(s.bedsFree, 12),
-        opacity: 0.15 + 0.55 * freshness(s.updatedAt, now),
-        html: `<b>${s.name}</b><br/>${s.bedsFree}/${s.bedsTotal} beds free · updated ${ageLabel(s.updatedAt, now)}<br/>accepts ${s.accepts.join(", ")}`,
+        radius: 7 + Math.min(s.bedsFree, 12) * 0.9,
+        opacity: 0.12 + 0.5 * freshness(s.updatedAt, now),
+        html: `<b>${esc(s.name.replace(" (demo)", ""))}</b><br/>${s.bedsFree} of ${s.bedsTotal} beds free<br/>Count updated ${ageLabel(s.updatedAt, now)}<br/>Takes ${esc(s.accepts.join(", "))}`,
       },
     })),
   };
@@ -50,8 +48,8 @@ function toGeo(shelters: Shelter[], volunteers: Volunteer[], cases: Case[], now:
       type: "Feature",
       geometry: { type: "Point", coordinates: [v.lng, v.lat] },
       properties: {
-        fill: v.status === "AVAILABLE" ? "#5aa9ff" : "#1c2b4a",
-        html: `${v.name} · ${v.status === "AVAILABLE" ? "available" : "on a case"}${v.hasBlankets ? " · has blankets" : ""}`,
+        fill: v.status === "AVAILABLE" ? C.vol : C.volBusy,
+        html: `<b>${esc(v.name.split(" · ")[0])}</b>, ${esc(v.name.split(" · ")[1] || "")}<br/>${v.status === "AVAILABLE" ? "Available" : "On a case"}${v.hasBlankets ? ", carrying blankets" : ""}`,
       },
     })),
   };
@@ -60,10 +58,7 @@ function toGeo(shelters: Shelter[], volunteers: Volunteer[], cases: Case[], now:
     features: open.map((c) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [c.lng, c.lat] },
-      properties: {
-        fill: c.triage?.urgency === "critical" ? "#ff5d5d" : "#f5a524",
-        html: `#${c.id} · ${c.triage?.summary_en || ""}`,
-      },
+      properties: { fill: c.triage?.urgency === "critical" ? C.critical : C.other, html: esc(c.triage?.summary_en || "") },
     })),
   };
   const lineFC: FC = {
@@ -73,7 +68,7 @@ function toGeo(shelters: Shelter[], volunteers: Volunteer[], cases: Case[], now:
       .map((c) => ({
         type: "Feature",
         geometry: { type: "LineString", coordinates: [[c.lng, c.lat], [c.shelterLng as number, c.shelterLat as number]] },
-        properties: { color: c.status === "CONFIRMED" ? "#3ccf91" : "#f5a524" },
+        properties: { color: c.status === "CONFIRMED" ? C.free : C.few },
       })),
   };
   return { shelterFC, volunteerFC, caseFC, lineFC };
@@ -85,7 +80,7 @@ export default function MapView({
   cases,
   now,
   styleUrl,
-  height = 460,
+  height = 500,
 }: {
   shelters: Shelter[];
   volunteers: Volunteer[];
@@ -102,16 +97,14 @@ export default function MapView({
   const latest = useRef(data);
   latest.current = data;
 
-  // create the map once (and again only if the style source changes)
   useEffect(() => {
     if (!el.current) return;
     const useAmazon = !!styleUrl && provider === "amazon";
-    // frame all shelters from the start (no dependence on load timing)
     const pts = (latest.current.shelterFC.features as GeoJSON.Feature<GeoJSON.Point>[]).map((f) => f.geometry.coordinates);
     const lngs = pts.map((p) => p[0]), lats = pts.map((p) => p[1]);
     const framing = pts.length > 1
       ? { bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] as [[number, number], [number, number]],
-          fitBoundsOptions: { padding: 48 } }
+          fitBoundsOptions: { padding: 56 } }
       : { center: [77.235, 28.61] as [number, number], zoom: 11.3 };
     const m = new MlMap({
       container: el.current,
@@ -122,8 +115,6 @@ export default function MapView({
     map.current = m;
     m.addControl(new NavigationControl({ showCompass: false }), "top-left");
 
-    // If the Amazon Location style itself can't load (key, quota, network), fall back to OpenStreetMap.
-    // Slow tiles are NOT a failure: we only wait for the style document.
     let styleReady = false;
     const failTimer = setTimeout(() => {
       if (useAmazon && !styleReady) setProvider("osm");
@@ -135,7 +126,6 @@ export default function MapView({
       }
     });
 
-    // style.load fires as soon as the style is ready (before tiles), so markers appear immediately
     m.once("style.load", () => {
       styleReady = true;
       clearTimeout(failTimer);
@@ -145,16 +135,16 @@ export default function MapView({
       m.addSource("volunteers", { type: "geojson", data: d.volunteerFC });
       m.addSource("cases", { type: "geojson", data: d.caseFC });
       m.addLayer({ id: "lines", type: "line", source: "lines",
-        paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 2] } });
+        paint: { "line-color": ["get", "color"], "line-width": 2.2, "line-dasharray": [2, 1.6] } });
       m.addLayer({ id: "shelters", type: "circle", source: "shelters",
         paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"],
           "circle-opacity": ["get", "opacity"], "circle-stroke-color": ["get", "color"], "circle-stroke-width": 2 } });
       m.addLayer({ id: "volunteers", type: "circle", source: "volunteers",
-        paint: { "circle-radius": 5, "circle-color": ["get", "fill"], "circle-stroke-color": "#5aa9ff", "circle-stroke-width": 2 } });
+        paint: { "circle-radius": 5, "circle-color": ["get", "fill"], "circle-stroke-color": C.vol, "circle-stroke-width": 2 } });
       m.addLayer({ id: "cases", type: "circle", source: "cases",
-        paint: { "circle-radius": 7, "circle-color": ["get", "fill"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+        paint: { "circle-radius": 7, "circle-color": ["get", "fill"], "circle-stroke-color": "#e6edf7", "circle-stroke-width": 2.2 } });
 
-      const popup = new Popup({ closeButton: false, closeOnClick: false, className: "map-pop" });
+      const popup = new Popup({ closeButton: false, closeOnClick: false, className: "map-pop", offset: 10 });
       for (const layer of ["shelters", "volunteers", "cases"]) {
         m.on("mouseenter", layer, (e) => {
           m.getCanvas().style.cursor = "pointer";
@@ -179,7 +169,6 @@ export default function MapView({
     };
   }, [styleUrl, provider]);
 
-  // push fresh data on every poll
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
@@ -192,7 +181,14 @@ export default function MapView({
   return (
     <div className="map" style={{ height }}>
       <div ref={el} style={{ height: "100%", width: "100%" }} />
-      <span className="map-badge">{provider === "amazon" && styleUrl ? "Map: Amazon Location Service" : "Map: OpenStreetMap"}</span>
+      <span className="map-source">{provider === "amazon" && styleUrl ? "Map: Amazon Location Service" : "Map: OpenStreetMap"}</span>
+      <div className="map-legend" aria-label="Map legend">
+        <span><i style={{ background: C.free }} />Shelter with beds</span>
+        <span><i style={{ background: C.few }} />Two beds or fewer</span>
+        <span><i style={{ background: C.full }} />Full</span>
+        <span><i style={{ background: C.vol }} />Volunteer</span>
+        <span><i style={{ background: "#e6edf7" }} />Person reported</span>
+      </div>
     </div>
   );
 }
