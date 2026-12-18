@@ -236,3 +236,35 @@ def test_full_report_uses_agent_source_when_available(monkeypatch):
     _, case = report("ek budhe baba AIIMS ke bahar")
     assert case["triageSource"] == "gemini:gemini-2.5-flash"
     assert any("Gemini" in e["msg"] for e in case["timeline"])
+
+
+def test_safety_guard_fixes_llm_missing_adult_man(monkeypatch):
+    # exactly what Gemini returned on Dec 18: uncle + child, but adult_men=False
+    llm = triage._clean({"people": 2, "vulnerable": ["child", "elderly"], "urgency": "critical",
+                         "needs": ["blanket", "shelter_bed"], "landmark": "Moolchand flyover ke neeche",
+                         "summary_en": "An elderly man and a child are sleeping under Moolchand flyover.",
+                         "adult_men": False})
+    text = "Moolchand flyover ke neeche ek budhe uncle aur ek bachcha so rahe hain, kambal nahi hai"
+    out = triage.apply_safety_guards(llm, text)
+    assert out["adult_men"] is True and core.required_groups(out) == {"men", "children"}
+    assert out["summary_en"] == llm["summary_en"] and out["people"] == 2  # LLM wording and count kept
+
+
+def test_safety_guard_raises_urgency_never_lowers():
+    llm = triage._clean({"people": 1, "vulnerable": [], "urgency": "normal", "needs": ["shelter_bed"],
+                         "landmark": "", "summary_en": "A man sleeping outside.", "adult_men": True})
+    out = triage.apply_safety_guards(llm, "ek aadmi thand se kaanp raha hai")
+    assert out["urgency"] == "critical"
+    llm2 = dict(llm, urgency="critical")
+    assert triage.apply_safety_guards(llm2, "ek aadmi so raha hai")["urgency"] == "critical"
+
+
+def test_agent_path_end_to_end_with_guard(monkeypatch):
+    monkeypatch.setenv("TRIAGE_MODE", "agent")
+    monkeypatch.setattr(triage, "triage_with_agent", lambda text: (
+        triage._clean({"people": 2, "vulnerable": ["child", "elderly"], "urgency": "critical",
+                       "needs": ["blanket"], "landmark": "flyover", "summary_en": "Elderly man and child.",
+                       "adult_men": False}), "gemini:gemini-3.5-flash-lite"))
+    _, case = report("ek budhe uncle aur ek bachcha so rahe hain")
+    s = store.get("shelters", case["shelterId"])
+    assert {"men", "children"} <= set(s["accepts"])

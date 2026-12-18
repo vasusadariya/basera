@@ -95,7 +95,7 @@ def _gemini_model():
 
     return GeminiModel(
         client_args={"api_key": os.environ["GEMINI_API_KEY"]},
-        model_id=os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash"),
+        model_id=os.environ.get("GEMINI_MODEL_ID", "gemini-3.5-flash-lite"),
         params={"temperature": 0, "max_output_tokens": 600},
     )
 
@@ -108,7 +108,7 @@ def providers():
         if name == "bedrock":
             out.append(("bedrock", os.environ.get("MODEL_ID", "global.anthropic.claude-sonnet-4-6"), _bedrock_model))
         elif name == "gemini" and os.environ.get("GEMINI_API_KEY"):
-            out.append(("gemini", os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash"), _gemini_model))
+            out.append(("gemini", os.environ.get("GEMINI_MODEL_ID", "gemini-3.5-flash-lite"), _gemini_model))
     return out
 
 
@@ -233,6 +233,23 @@ def triage_with_rules(text: str) -> dict:
     })
 
 
+_URGENCY_RANK = {"normal": 0, "high": 1, "critical": 2}
+
+
+def apply_safety_guards(result: dict, text: str) -> dict:
+    """Deterministic check on top of the LLM: where the model and the keyword rules disagree on safety, the more
+    cautious answer wins. E.g. the model files "budhe uncle" under elderly but forgets he is an adult man, which
+    would let him be sent to a women & children shelter."""
+    rules = triage_with_rules(text)
+    out = dict(result)
+    out["adult_men"] = bool(result.get("adult_men")) or bool(re.search(_MALE, text.lower()))
+    out["vulnerable"] = sorted(set(result.get("vulnerable") or []) | set(rules["vulnerable"]))
+    if _URGENCY_RANK[rules["urgency"]] > _URGENCY_RANK.get(result.get("urgency"), 1):
+        out["urgency"] = rules["urgency"]
+    out["needs"] = sorted(set(result.get("needs") or []) | {n for n in rules["needs"] if n in ("blanket", "medical")})
+    return out
+
+
 _POOL = None
 
 
@@ -250,7 +267,8 @@ def triage(text: str) -> tuple[dict, str]:
             _POOL = ThreadPoolExecutor(max_workers=4)
         future = _POOL.submit(triage_with_agent, text)
         try:
-            return future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "15")))
+            result, source = future.result(timeout=float(os.environ.get("AGENT_TIMEOUT_S", "15")))
+            return apply_safety_guards(result, text), source
         except FutTimeout:
             print("[triage] agent timed out, using rules fallback")
             # still log the real reason once the background call finishes (throttling, access, ...)

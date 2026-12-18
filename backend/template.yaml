@@ -22,7 +22,7 @@ Parameters:
     Description: Optional Google Gemini API key - second provider while the new-account Bedrock quota is pending
   GeminiModelId:
     Type: String
-    Default: gemini-2.5-flash
+    Default: gemini-3.5-flash-lite
   BedrockRoleArn:
     Type: String
     Default: ""
