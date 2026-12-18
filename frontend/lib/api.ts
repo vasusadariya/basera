@@ -1,4 +1,7 @@
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+// The API address is public (every browser sees it), so it is safe to keep a default here.
+// NEXT_PUBLIC_API_URL still overrides it, e.g. http://localhost:8787 for local dev.
+const DEFAULT_API_URL = "https://8dqt9k7zfj.execute-api.us-west-2.amazonaws.com";
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
 
 export type Shelter = {
   id: string;
