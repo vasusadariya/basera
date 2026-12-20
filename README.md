@@ -5,7 +5,7 @@ They type one line, in Hinglish: *"Flyover ke neeche ek budhe uncle aur ek bachc
 Basera's agent turns it into a case, **locks real beds** at the right nearby shelter, sends the nearest volunteer
 carrying blankets, and keeps the case on track until the people are inside.
 
-**Live app:** https://basera-rakhl2.amplify.app · **Demo video:** _(YouTube link)_ ·
+**Live app:** https://basera-rakhl2.amplify.app · **Demo video:** https://youtu.be/552Sc9WH4uc ·
 Built for **WeMakeDevs × AWS Builder Center — Winter Hacks** (Bharat Builds Tour, Dec 17–20, 2026).
 
 > Demo data only. Shelter names and bed counts are illustrative and do not represent real shelters.
@@ -51,7 +51,7 @@ oversold:
 | The LLM gets a safety fact wrong | **Deterministic guards** over the model's output: on safety (adult man present, vulnerable groups, urgency, blanket/medical needs) the more cautious of model and rules wins | Lambda |
 | LLM quota or outage at 1 AM | Provider chain: **Amazon Bedrock first**, then a second model through the same Strands agent, then keyword rules; 20 s total budget, so dispatch never stops | Strands Agents |
 
-Try the race yourself on the live site: **Coordinator → Demo controls → "Run the last-bed race"**. Two children are
+Try the race yourself on the live site: **Tonight → Demo controls → "Run the last-bed race"** (the demo key is shared in our submission). Two children are
 reported at the same moment next to a shelter with one bed; exactly one gets it and the other is routed on.
 
 ## Architecture
